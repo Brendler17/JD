@@ -27,7 +27,7 @@ const SUMMARY_HEADER: Array[String] = [
 	"colisoes", "sonares", "o2_final", "casco_final", "golpes", "deteccoes",
 	"sonar_ouvido", "cargas", "hesitacoes", "menor_dist_criatura",
 	"acoes_com_criatura_a_4", "caminho_otimo", "dist_saida_final",
-	"casas_visitadas", "acao_fim_calma", "falas_radio",
+	"casas_visitadas", "acao_fim_calma", "falas_radio", "dificuldade",
 ]
 const EVENT_HEADER: Array[String] = [
 	"tempo_s", "acao", "evento", "detalhe", "cap_x", "cap_y", "dist_saida",
@@ -91,7 +91,7 @@ func _ready() -> void:
 	EventBus.request_restart.connect(_abandon)
 	EventBus.request_main_menu.connect(_abandon)
 	EventBus.request_quit.connect(_abandon)
-	_log("inicio", "seed %d, caminho ótimo %d" % [_seed(), _optimal_path()])
+	_log("inicio", "seed %d, caminho ótimo %d, dificuldade %s" % [_seed(), _optimal_path(), _difficulty()])
 	print("[Telemetria] gravando em ", ProjectSettings.globalize_path(_dir))
 
 
@@ -216,7 +216,7 @@ func _write_summary(result: String) -> void:
 		str(ceili(GameState.oxygen)), str(GameState.hull), str(s.golpes), str(s.deteccoes),
 		str(s.sonar_ouvido), str(s.cargas), str(s.hesitacoes), str(s.menor_dist_criatura),
 		str(s.acoes_com_criatura_a_4), str(_optimal_path()), str(_exit_distances.get(_capsule_cell, -1)),
-		str(_visited.size()), str(s.acao_fim_calma), " ".join(_radio_lines),
+		str(_visited.size()), str(s.acao_fim_calma), " ".join(_radio_lines), _difficulty(),
 	]
 	file.store_line(SEP.join(row))
 	file.close()
@@ -250,6 +250,10 @@ func _enemy_state() -> String:
 	if enemy.is_calm():
 		return "CALMA"
 	return enemy.State.keys()[enemy.state]
+
+
+func _difficulty() -> String:
+	return String(GameState.profile.id) if GameState.profile else ""
 
 
 func _seed() -> int:
