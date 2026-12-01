@@ -1,5 +1,6 @@
 extends Control
 ## Menu principal (cena inicial do jogo). Novo jogo, Opções, Controles, Créditos, Sair.
+## "Novo jogo" abre a escolha de dificuldade (DifficultyPanel); escolher já inicia.
 ## Botões só emitem intenções do EventBus (o SceneFlow troca a cena).
 ## Fundo: tela de sonar desenhada em _draw() no nó `Backdrop` — grade escura e um
 ## pulso que se expande a cada PING_INTERVAL segundos, com o som do sonar baixinho
@@ -26,6 +27,7 @@ const ECHOES := [Vector2(0.42, -0.18), Vector2(-0.3, 0.36), Vector2(0.12, 0.55)]
 
 var _options: OptionsPanel
 var _info: InfoPanel
+var _difficulty: DifficultyPanel
 var _ping_time := 1.5
 var _ping_player: AudioStreamPlayer
 var _click_player: AudioStreamPlayer
@@ -37,7 +39,7 @@ func _ready() -> void:
 	_click_player = _make_player(CLICK_SOUND, -6.0)
 	_backdrop.draw.connect(_draw_backdrop)
 
-	_add_button("Novo jogo", EventBus.request_new_game.emit)
+	_add_button("Novo jogo", func() -> void: _show_panel(_difficulty))
 	_add_button("Opções", func() -> void: _show_panel(_options))
 	_add_button("Controles", func() -> void:
 		_info.show_info(InfoPanel.CONTROLS_TITLE, InfoPanel.CONTROLS_BODY)
@@ -55,6 +57,12 @@ func _ready() -> void:
 	_info = INFO_PANEL.instantiate()
 	_info.closed.connect(_close_panels)
 	_panel_holder.add_child(_info)
+	_difficulty = DifficultyPanel.new()
+	_difficulty.closed.connect(_close_panels)
+	_difficulty.chosen.connect(func(_index: int) -> void:
+		_click_player.play()
+		EventBus.request_new_game.emit())
+	_panel_holder.add_child(_difficulty)
 	_close_panels()
 
 	var version: String = ProjectSettings.get_setting("application/config/version", "")
@@ -79,6 +87,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _show_panel(panel: Control) -> void:
 	_options.hide()
 	_info.hide()
+	_difficulty.hide()
 	if panel == _options:
 		_options.refresh()
 	panel.show()
@@ -90,6 +99,7 @@ func _close_panels() -> void:
 	_panel_holder.hide()
 	_options.hide()
 	_info.hide()
+	_difficulty.hide()
 	_buttons.show()
 
 
