@@ -4,7 +4,8 @@ extends Node
 ##   - volumes → AudioManager (único dono do AudioServer);
 ##   - sensibilidade → Player (lê `mouse_sensitivity` a cada movimento);
 ##   - legendas → RadioSubtitles;
-##   - tela cheia → aqui mesmo (janela não é de nenhum sistema de jogo).
+##   - tela cheia → aqui mesmo (janela não é de nenhum sistema de jogo);
+##   - dificuldade → GameState (carrega o DifficultyProfile no início de cada partida).
 ## Volumes em 0..1 (linear), convertidos para dB por quem aplica.
 
 const PATH := "user://settings.cfg"
@@ -19,6 +20,8 @@ const DEFAULTS := {
 	"mouse_sensitivity": 1.0,
 	"subtitles": true,
 	"fullscreen": false,
+	## Índice em DifficultyProfile.PATHS (0 fácil, 1 normal, 2 difícil).
+	"difficulty": DifficultyProfile.DEFAULT_INDEX,
 }
 
 var master_volume: float = DEFAULTS.master_volume
@@ -28,6 +31,7 @@ var ambience_volume: float = DEFAULTS.ambience_volume
 var mouse_sensitivity: float = DEFAULTS.mouse_sensitivity
 var subtitles: bool = DEFAULTS.subtitles
 var fullscreen: bool = DEFAULTS.fullscreen
+var difficulty: int = DEFAULTS.difficulty
 
 
 func _ready() -> void:

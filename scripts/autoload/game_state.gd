@@ -4,15 +4,16 @@ extends Node
 ## e publica de volta oxygen_changed / game_over.
 ## UIs podem LER `state` e `oxygen` diretamente (ex.: valor inicial ao entrar na cena),
 ## mas mudanças de estado só acontecem por sinais.
+## Dificuldade: a cada partida carrega o DifficultyProfile escolhido no menu
+## (Settings.difficulty). O₂ máximo e custo do sonar vêm dele; LevelSetup e
+## Enemy leem `profile` para o resto (faixa do percurso, regras da criatura).
 
 enum State { PLAYING, WON, LOST }
 ## Por que a partida terminou (lido pela tela de fim).
 enum EndReason { NONE, REACHED_EXIT, OUT_OF_OXYGEN, CAUGHT }
 
-const MAX_OXYGEN := 240.0
 const OXYGEN_COST_MOVE := 1.0
 const OXYGEN_COST_ROTATE := 1.0
-const OXYGEN_COST_SONAR := 4.0
 const OXYGEN_COST_COLLISION := 8.0
 ## Raio (em células, distância em linha reta) em que um pulso de sonar revela a
 ## criatura, atravessando paredes. Além dele, só o feixe reto das 4 direções a pega.
@@ -20,8 +21,14 @@ const SONAR_DETECT_RADIUS := 4.5
 ## Golpes da criatura que o casco aguenta; o último dispara a derrota por contato.
 const MAX_HULL := 3
 
+## Perfil de dificuldade da partida atual (nunca nulo depois do _ready).
+var profile: DifficultyProfile
+## Vêm do perfil (antes eram as constantes MAX_OXYGEN e OXYGEN_COST_SONAR).
+var max_oxygen := 240.0
+var sonar_cost := 4.0
+
 var state: State = State.PLAYING
-var oxygen: float = MAX_OXYGEN
+var oxygen: float = max_oxygen
 var hull: int = MAX_HULL
 var end_reason: EndReason = EndReason.NONE
 
@@ -39,11 +46,14 @@ func _ready() -> void:
 
 
 func _start_run() -> void:
+	profile = DifficultyProfile.get_profile(Settings.difficulty)
+	max_oxygen = profile.max_oxygen
+	sonar_cost = profile.sonar_cost
 	state = State.PLAYING
-	oxygen = MAX_OXYGEN
+	oxygen = max_oxygen
 	hull = MAX_HULL
 	end_reason = EndReason.NONE
-	EventBus.oxygen_changed.emit(oxygen, MAX_OXYGEN)
+	EventBus.oxygen_changed.emit(oxygen, max_oxygen)
 	EventBus.hull_changed.emit(hull, MAX_HULL)
 
 
@@ -60,7 +70,7 @@ func _on_capsule_collided(_blocked_cell: Vector2i, _direction: Vector2i) -> void
 
 
 func _on_sonar_pinged(_origin: Vector2i, _hits: Array[Vector2i]) -> void:
-	_consume_oxygen(OXYGEN_COST_SONAR)
+	_consume_oxygen(sonar_cost)
 
 
 ## Chegar à saída vence mesmo que o passo use o último oxigênio:
@@ -92,7 +102,7 @@ func _consume_oxygen(amount: float) -> void:
 	if state != State.PLAYING:
 		return
 	oxygen = maxf(oxygen - amount, 0.0)
-	EventBus.oxygen_changed.emit(oxygen, MAX_OXYGEN)
+	EventBus.oxygen_changed.emit(oxygen, max_oxygen)
 	if oxygen <= 0.0:
 		_end_run(State.LOST, EndReason.OUT_OF_OXYGEN)
 

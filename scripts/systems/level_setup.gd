@@ -9,10 +9,9 @@ extends Node3D
 @export var maze_size := Vector2i(15, 15)
 ## Probabilidade de abrir paredes extras, criando caminhos alternativos.
 @export_range(0.0, 1.0) var loop_chance := 0.08
-## Menor caminho do início até a saída, em passos (mínimo, máximo). Tira a sorte do
-## tamanho do percurso: sem ela, o caminho ia de 25 a 74 passos (cauda longa que
-## matava por O₂). 28–32 fica em volta da mediana antiga (30). (0, 0) = critério antigo.
-@export var exit_path_range := Vector2i(28, 32)
+## A faixa do menor caminho até a saída (exit_path_range) vem do perfil de
+## dificuldade (GameState.profile): tira a sorte do tamanho do percurso (sem ela,
+## o caminho ia de 25 a 74 passos). Normal 28–32, em volta da mediana antiga (30).
 ## 0 = semente aleatória a cada partida; outro valor reproduz sempre o mesmo labirinto.
 @export var fixed_seed := 0
 ## Se definido, usa este labirinto escrito à mão em vez de gerar um.
@@ -32,6 +31,10 @@ func _enter_tree() -> void:
 	else:
 		var rng_seed := fixed_seed if fixed_seed != 0 else randi()
 		seed_used = rng_seed
-		maze = MazeGenerator.generate(maze_size, rng_seed, loop_chance, exit_path_range)
+		# Fallback se a cena entrar antes do _ready do GameState (scripts de teste).
+		var profile: DifficultyProfile = GameState.profile
+		if profile == null:
+			profile = DifficultyProfile.get_profile(Settings.difficulty)
+		maze = MazeGenerator.generate(maze_size, rng_seed, loop_chance, profile.exit_path_range)
 	for path in maze_consumers:
 		get_node(path).maze = maze

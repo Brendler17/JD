@@ -2,21 +2,22 @@ extends Node3D
 ## Criatura invisível que vive no labirinto. Age em turnos: cada ação da cápsula
 ## que a desloca ou faz barulho (andar, colidir, sonar) dá a ela um turno logo
 ## depois. Girar NÃO dá turno (rodada 2, R2): é mirar, não se deslocar.
-## Período de calma (R1): nos primeiros CALM_TURNS turnos ela dorme (não se move
+## Período de calma (R1): nos primeiros _calm_turns turnos ela dorme (não se move
 ## nem reage ao sonar; trombar nela ainda é golpe) e nasce a INITIAL_SPAWN_DISTANCE
 ## passos ou mais, para o jogador aprender os instrumentos sem pressão.
 ## Comportamento (State Pattern via enum) — GDD §4.6 e §4.6.1:
 ##   WANDERING → vaga devagar (1 passo a cada WANDER_INTERVAL turnos), sem rumo.
 ##   HUNTING   → ouviu um pulso de sonar longe: segue o menor caminho até a célula
 ##               de onde ele saiu, 1 passo por turno. Chegou e não achou nada →
-##               mergulha (DIVING).
+##               mergulha (DIVING). No Difícil (perfil com dive_on_empty_pulse
+##               desligado) não mergulha: volta a vagar ali, rondando a área.
 ##   STALKING  → sentiu a cápsula (a SENSE_RANGE passos ou menos): ronda devagar,
 ##               1 passo a cada STALK_INTERVAL turnos. Encostada (1 passo), joga o
-##               dado a cada turno: ATTACK_CHANCE de atacar, senão hesita; a
+##               dado a cada turno: _attack_chance de atacar, senão hesita; a
 ##               primeira encostada da partida sempre hesita (R4). Se a
 ##               cápsula se afastar além de STALK_LOSE_RANGE, perde o rastro e vaga.
-##   CHARGING  → o sonar foi usado com ela a CHARGE_RADIUS ou menos (R3: ver ≠
-##               chamar; entre CHARGE_RADIUS e SONAR_DETECT_RADIUS o pulso a revela
+##   CHARGING  → o sonar foi usado com ela a _charge_radius ou menos (R3: ver ≠
+##               chamar; entre _charge_radius e SONAR_DETECT_RADIUS o pulso a revela
 ##               mas ela só caça o ponto, como de longe): avança direto, 1 passo
 ##               por turno, e ataca sem dado ao encostar.
 ##   DIVING    → depois de atacar (ou de investigar um pulso à toa) some do labirinto
@@ -28,6 +29,8 @@ extends Node3D
 ## células da origem (em linha reta, através das paredes) ou no feixe reto de
 ## uma das 4 direções antes da parede.
 ## A posição 3D só existe para a cena de debug; da cabine ela nunca é vista.
+## Calma, chance de ataque, raio de carga e a regra do pulso vazio vêm do perfil
+## de dificuldade (GameState.profile), lido no _ready.
 
 enum State { WANDERING, HUNTING, STALKING, CHARGING, DIVING }
 
@@ -40,19 +43,12 @@ const SENSE_RANGE := 2
 const STALK_INTERVAL := 2
 ## Além desta distância (em passos), a ronda perde o rastro.
 const STALK_LOSE_RANGE := 4
-## Encostada na cápsula, chance de atacar em cada turno (o resto é hesitação).
-const ATTACK_CHANCE := 0.3
 ## Turnos fora do labirinto depois de mergulhar.
 const DIVE_TURNS := 4
 ## Distância mínima (em passos) da cápsula ao reaparecer depois de mergulhar.
 const MIN_SPAWN_DISTANCE := 10
 ## Distância mínima (em passos) do início ao nascer, no começo da partida.
 const INITIAL_SPAWN_DISTANCE := 14
-## Turnos iniciais em que ela dorme (período de calma).
-const CALM_TURNS := 15
-## Raio (células, em linha reta) em que o sonar a faz vir em carga. Menor que o
-## raio em que o sonar a revela (GameState.SONAR_DETECT_RADIUS).
-const CHARGE_RADIUS := 3.0
 
 @export var maze: MazeGrid
 
@@ -67,10 +63,27 @@ var _previous_cell := Vector2i(-1, -1)
 ## A primeira encostada da partida sempre hesita (ensina a regra sem custar casco).
 var _has_hesitated := false
 
+# Do perfil de dificuldade (valores do Normal como padrão).
+## Turnos iniciais em que ela dorme (período de calma).
+var _calm_turns := 15
+## Encostada na cápsula, chance de atacar em cada turno (o resto é hesitação).
+var _attack_chance := 0.3
+## Raio (células, em linha reta) em que o sonar a faz vir em carga. Menor que o
+## raio em que o sonar a revela (GameState.SONAR_DETECT_RADIUS).
+var _charge_radius := 3.0
+## Mergulha ao chegar a um ponto de sonar vazio (falso no Difícil).
+var _dive_on_empty_pulse := true
+
 
 func _ready() -> void:
 	if maze == null:
 		return
+	var profile := GameState.profile
+	if profile:
+		_calm_turns = profile.calm_turns
+		_attack_chance = profile.attack_chance
+		_charge_radius = minf(profile.charge_radius, GameState.SONAR_DETECT_RADIUS)
+		_dive_on_empty_pulse = profile.dive_on_empty_pulse
 	_capsule_cell = maze.start_cell
 	grid_position = _pick_far_cell(maze.start_cell, INITIAL_SPAWN_DISTANCE)
 	position = Grid.grid_to_world(grid_position)
@@ -108,7 +121,7 @@ func _on_sonar_pinged(origin: Vector2i, hits: Array[Vector2i]) -> void:
 	if is_calm():
 		_take_turn()
 		return
-	if distance <= CHARGE_RADIUS:
+	if distance <= _charge_radius:
 		state = State.CHARGING
 		EventBus.enemy_charging.emit(grid_position)
 	else:
@@ -146,7 +159,7 @@ func _take_turn() -> void:
 			if distance <= 1:
 				var first_time := not _has_hesitated
 				_has_hesitated = true
-				if not first_time and randf() < ATTACK_CHANCE:
+				if not first_time and randf() < _attack_chance:
 					_attack()
 					return
 				# Hesitou: fica rondando ao lado, sem avançar.
@@ -160,9 +173,12 @@ func _take_turn() -> void:
 			if grid_position == _target:
 				if _distance_to_capsule() <= SENSE_RANGE:
 					state = State.STALKING
-				else:
+				elif _dive_on_empty_pulse:
 					_dive()
 					return
+				else:
+					# Difícil: não desiste. Fica vagando a partir do ponto do pulso.
+					state = State.WANDERING
 		State.WANDERING:
 			if _turn % WANDER_INTERVAL == 0:
 				_wander()
@@ -193,7 +209,7 @@ func _surface() -> void:
 
 ## Ainda no período de calma do início da partida?
 func is_calm() -> bool:
-	return _turn <= CALM_TURNS
+	return _turn <= _calm_turns
 
 
 func _is_playing() -> bool:

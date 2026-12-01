@@ -34,13 +34,13 @@ var _hull_max := GameState.MAX_HULL
 func _ready() -> void:
 	_costs_label.text = "MOVER %d   ·   GIRAR %d   ·   SONAR %d   ·   COLISÃO %d" % [
 		GameState.OXYGEN_COST_MOVE, GameState.OXYGEN_COST_ROTATE,
-		GameState.OXYGEN_COST_SONAR, GameState.OXYGEN_COST_COLLISION,
+		GameState.sonar_cost, GameState.OXYGEN_COST_COLLISION,
 	]
 	_oxygen_bar.draw.connect(_draw_oxygen_bar)
 	_hull_blocks.draw.connect(_draw_hull_blocks)
 	EventBus.oxygen_changed.connect(_on_oxygen_changed)
 	EventBus.hull_changed.connect(_on_hull_changed)
-	_on_oxygen_changed(GameState.oxygen, GameState.MAX_OXYGEN)
+	_on_oxygen_changed(GameState.oxygen, GameState.max_oxygen)
 	_on_hull_changed(GameState.hull, GameState.MAX_HULL)
 
 

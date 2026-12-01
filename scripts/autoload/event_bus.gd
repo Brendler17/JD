@@ -81,7 +81,7 @@ signal enemy_attacked(cell: Vector2i)
 ## Um pulso de sonar chamou a atenção do inimigo (ele passa a caçar a origem).
 ## `steps`: distância dele até a cápsula pelo labirinto (-1 = sem caminho).
 signal enemy_heard_sonar(steps: int)
-## O sonar foi usado com a criatura perto (≤ CHARGE_RADIUS): ela vem direto, e o
+## O sonar foi usado com a criatura perto (≤ raio de carga do perfil de dificuldade): ela vem direto, e o
 ## ataque é garantido. Ouvido pelo rádio (fala sonar_charge) e pela telemetria.
 signal enemy_charging(cell: Vector2i)
 ## Encostada na cápsula, a criatura jogou o dado e hesitou (não atacou neste turno).

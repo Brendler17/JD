@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="DifficultyProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/systems/difficulty_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+display_name = "Fácil"
+id = &"facil"
+description = "Mais ar, sonar mais barato e uma criatura que demora a acordar. Para a primeira descida."
+max_oxygen = 250.0
+sonar_cost = 3.0
+exit_path_range = Vector2i(26, 30)
+calm_turns = 20
+attack_chance = 0.2
+charge_radius = 2.5
+dive_on_empty_pulse = true

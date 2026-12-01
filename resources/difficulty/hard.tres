@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="DifficultyProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/systems/difficulty_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+display_name = "Difícil"
+id = &"dificil"
+description = "Menos ar, sonar mais caro, percurso mais longo e uma criatura que não desiste: ao investigar um pulso vazio, ela fica rondando."
+max_oxygen = 210.0
+sonar_cost = 5.0
+exit_path_range = Vector2i(30, 34)
+calm_turns = 8
+attack_chance = 0.35
+charge_radius = 3.5
+dive_on_empty_pulse = false

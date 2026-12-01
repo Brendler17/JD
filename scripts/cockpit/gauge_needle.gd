@@ -43,7 +43,7 @@ func _ready() -> void:
 	_build_needle()
 	if kind == Kind.OXYGEN:
 		EventBus.oxygen_changed.connect(_on_oxygen_changed)
-		_on_oxygen_changed(GameState.oxygen, GameState.MAX_OXYGEN)
+		_on_oxygen_changed(GameState.oxygen, GameState.max_oxygen)
 	else:
 		_target = 0.0
 		EventBus.enemy_proximity_changed.connect(_on_enemy_proximity_changed)
