@@ -133,7 +133,7 @@ Regras:
 
 - **Indícios de proximidade:** sirene + luz vermelha piscando (ver §6.3), metal rangendo/sendo espremido (§6.4) e interferência crescente no rádio e no mostrador INTERF. (§6.2).
 
-- **Comportamento (implementado, valores para playtest; rebalanceado em 2026-11-12, ver §4.6):** age em turnos — andar, ré, colidir e sonar dão um turno à criatura (girar não, desde 2026-11-16). Nos primeiros 15 turnos ela dorme (período de calma, §4.6.1). Normalmente vaga devagar (1 célula a cada 2 turnos). **Cada pulso de sonar a faz caçar o ponto de onde o pulso saiu**, 1 célula por turno; se não achar a cápsula lá, ela mergulha e reaparece longe. A 2 células ou menos, ela sente a cápsula e passa a **rondá-la devagar** (1 célula a cada 2 turnos); encostada, joga o dado a cada turno (ataca ou hesita).
+- **Comportamento (implementado, valores para playtest; rebalanceado em 2026-11-12, ver §4.6):** age em turnos — andar, ré, colidir e sonar dão um turno à criatura (girar não, desde 2026-11-16). Nos primeiros 15 turnos ela dorme (período de calma, §4.6.1). Normalmente vaga devagar (1 célula a cada 2 turnos). **Cada pulso de sonar a faz caçar o ponto de onde o pulso saiu**, 1 célula por turno; se não achar a cápsula lá, ela mergulha e reaparece longe (no Difícil, fica rondando a área, §4.8). A 2 células ou menos, ela sente a cápsula e passa a **rondá-la devagar** (1 célula a cada 2 turnos); encostada, joga o dado a cada turno (ataca ou hesita).
 - **Condição de derrota:** o casco aguenta **2 golpes**; o **3º** rompe o casco — tela "CONTATO". Cada golpe que o casco aguenta a faz mergulhar e reaparecer longe.
 - **Leitura pelo jogador:** nunca aparece no mapa de forma permanente. Um sinal de sonar que passa por ela devolve um **eco vermelho** passageiro; o **medidor de interferência** do painel sobe conforme ela se aproxima; a ≤ 4 células, **luz vermelha da cabine** + "ALERTA: CONTATO PRÓXIMO" no painel.
 - **Ouvir a criatura (implementado):** quando um pulso a coloca em caça e ela está a ≤ 10 casas, um chamado distante responde logo depois. É o retorno do risco do sonar.
@@ -231,10 +231,41 @@ Regras:
 
 **Escopo:** MVP com 3 itens (O₂, reparo, isca), estimado em 1–2 dias. Arquitetura em resumo: `PickupSpawner` como consumidor do `LevelSetup` (posiciona em becos, longe do início), `Pickup` como `Resource` com o tipo de efeito, sinais `pickup_detected`/`pickup_collected` e efeitos aplicados no `GameState`. A isca reusa `Enemy._on_sonar_pinged`. **Implementar só depois** de acertar o balanceamento base (§4.6.1), senão os itens mascaram o problema.
 
+### 4.8 Modos de dificuldade (implementado em 2026-12-01)
+
+Ao clicar em **Novo jogo**, o jogador escolhe entre **Fácil**, **Normal** e **Difícil**. A escolha fica salva e vale para os próximos "Tentar novamente". Cada modo é um perfil (`DifficultyProfile`, um `Resource`) com os números de balanceamento que já existiam:
+
+| Parâmetro | Fácil | Normal | Difícil |
+|---|---|---|---|
+| O₂ inicial | 250 | 240 | 210 |
+| Custo do sonar | 3 | 4 | 5 |
+| Percurso até a saída (passos) | 26–30 | 28–32 | 30–34 |
+| Turnos de calma | 20 | 15 | 8 |
+| Chance de ataque encostada | 20% | 30% | 35% |
+| Raio de carga do sonar (células) | 2,5 | 3,0 | 3,5 |
+| Pulso vazio | mergulha | mergulha | **fica rondando** |
+
+- **Normal** é o balanceamento atual, validado na telemetria (57% de vitória). É o padrão.
+- **Fácil** é para quem joga pela primeira vez: mais ar, sonar mais barato, criatura que demora mais a acordar e que precisa de mais proximidade para vir em carga.
+- **Difícil** tem menos ar, sonar mais caro, percurso mais longo, criatura que acorda antes e vem em carga de mais longe, e a regra nova: ao chegar a um ponto de sonar vazio, a criatura **não mergulha** e volta a vagar dali. Isso quebra a estratégia da isca (usar o sonar e fugir para ganhar 4 turnos de alívio), que jogadores experientes descobrem.
+- O que não muda entre os modos: custos de andar, girar e colidir, casco (3), raio de revelação do sonar (4,5) e o resto da IA da criatura.
+- **Calibragem por simulação (2026-12-01):** um bot joga a lógica real da criatura e do oxigênio (`tools/sim_balance.gd`), em três perfis de jogador (novato, médio, cauteloso). O bot médio no Normal reproduz a telemetria real (≈ 90 ações, 24 sonares, 1 colisão, 1,6 golpe por partida) e vence um pouco mais que as pessoas (71% contra 57–65%). Por isso as taxas abaixo estimam as humanas descontando ~8 pontos. Resultado com 300 partidas por modo e perfil:
+
+| Bot | Fácil | Normal | Difícil |
+|---|---|---|---|
+| novato | 78% | 68% | 37% |
+| médio | 84% | 71% | 48% |
+| cauteloso | 88% | 72% | 46% |
+
+  Estimativa humana: Fácil ~75–80%, Normal ~60% (alvo 40–60%), Difícil ~30–40%. No Difícil, ~40% das derrotas são por O₂; nos outros modos, a criatura é a causa principal.
+- **O que a simulação mostrou sobre as alavancas:** custo do sonar e O₂ são as mais fortes (sonar 4 → 5 tira ~8 pontos de vitória). Chance de ataque e calma mexem pouco, porque a maioria dos golpes vem de carga (sonar perto dela) e de trombada. A regra do pulso vazio não muda a taxa do bot, que não usa a tática da isca: o efeito dela só aparece com jogadores que a descobrem, e precisa ser visto no playtest.
+- Valores para playtest: a telemetria registra a dificuldade de cada partida, para avaliar cada modo separadamente.
+
 ## 5. Progressão
 
-- **Implementado:** Modo Campanha. Cada partida é um labirinto do início à saída, e cada "Tentar novamente" gera um labirinto novo com percurso do mesmo tamanho (28–32 passos), então a dificuldade é estável entre tentativas.
-- **Roadmap pós-entrega:** Modo Roguelike e modos de dificuldade (§9).
+- **Implementado:** Modo Campanha. Cada partida é um labirinto do início à saída, e cada "Tentar novamente" gera um labirinto novo com percurso do mesmo tamanho (28–32 passos no Normal), então a dificuldade é estável entre tentativas.
+- **Implementado (2026-12-01):** modos de dificuldade Fácil, Normal e Difícil (§4.8).
+- **Roadmap pós-entrega:** Modo Roguelike (§9).
 
 ## 6. Áudio & Atmosfera
 
@@ -321,7 +352,7 @@ Cada fim tem uma pequena cena na própria cabine, no mesmo vocabulário do golpe
 
 Os menus ficam **fora** da ficção (2D sobre a tela), com o mesmo visual dos monitores da cabine: fundo escuro, âmbar e ferrugem. Toda troca de tela passa por um fade para preto.
 
-- **Menu principal** (cena inicial): título, a frase "Quatro mil metros. Sem janelas. Só o painel e o som." e os botões **Novo jogo**, **Opções**, **Controles**, **Créditos** e **Sair**. Ao fundo, uma tela de sonar com um pulso a cada ~5 s, o som do sonar baixinho e três ecos vermelhos que acendem quando o pulso passa. A cama de ambiente do jogo já toca no menu. O rodapé recomenda fones de ouvido, porque o jogo é guiado por som.
+- **Menu principal** (cena inicial): título, a frase "Quatro mil metros. Sem janelas. Só o painel e o som." e os botões **Novo jogo** (abre a escolha de dificuldade, §4.8), **Opções**, **Controles**, **Créditos** e **Sair**. Ao fundo, uma tela de sonar com um pulso a cada ~5 s, o som do sonar baixinho e três ecos vermelhos que acendem quando o pulso passa. A cama de ambiente do jogo já toca no menu. O rodapé recomenda fones de ouvido, porque o jogo é guiado por som.
 - **Pausa (Esc):** congela a partida (rádio e efeitos param; o ambiente continua) e libera o cursor. Botões: **Continuar**, **Opções**, **Controles**, **Reiniciar partida**, **Menu principal** e **Sair do jogo**. Esc dentro de um submenu volta à lista; na lista, continua o jogo. Sair da partida pela pausa conta como **abandono** na telemetria.
 - **Opções** (iguais no menu e na pausa, salvas entre sessões): volume geral, voz do rádio, efeitos, ambiente, sensibilidade do mouse (0,25× a 2,5×), legendas do rádio (liga/desliga) e tela cheia, além de "Restaurar padrão".
 - **Controles:** resumo de andar pela cabine e operar o posto, terminando com "o resto, a Superfície explica pelo rádio". O tutorial continua sendo o rádio (§6.1).
@@ -342,6 +373,7 @@ Os menus ficam **fora** da ficção (2D sobre a tela), com o mesmo visual dos mo
 - Andar dentro da cabine (WASD) e textos examináveis de lore.
 - Geração procedural de labirintos.
 - Telemetria de playtest (CSV por partida) usada no balanceamento.
+- Modos de dificuldade Fácil, Normal e Difícil (2026-12-01, §4.8).
 
 **Fora da entrega:** tudo o que está no roadmap (§9). Build web foi descartado: a entrega é só desktop (Windows/Linux).
 
@@ -354,7 +386,8 @@ Os menus ficam **fora** da ficção (2D sobre a tela), com o mesmo visual dos mo
 | **Modo Roguelike** | Mapas em sequência com dificuldade crescente. Cada nova tentativa depois de uma derrota vira a "Cápsula Onze", "Doze"... | A fala de derrota já termina em "Preparem a Onze": a progressão nasce da lore |
 | **Progressão meta** | Bônus permanentes (upgrades) entre tentativas do roguelike | Recompensa tentativas repetidas sem mudar o núcleo |
 | **Powerups** | Destroços das cápsulas anteriores no labirinto (cilindro de O₂, placa de casco, boia-isca), vistos só no feixe do sonar (§4.7) | Dá ao sonar um segundo motivo e transforma becos em escolha de risco |
-| **Modos de dificuldade** | Dois perfis (fácil/difícil) como `Resource`, com os números que já existem (O₂, faixa de percurso, turnos de calma, chance de ataque, raio de carga, custo do sonar). No difícil, uma regra nova: a criatura **não mergulha** ao chegar a um ponto de sonar vazio e fica rondando a área | Fácil para quem joga pela primeira vez; o difícil quebra a estratégia da isca, que jogadores experientes descobrem |
+
+*Modos de dificuldade* saíram do roadmap: implementados em 2026-12-01 (§4.8).
 
 ## 10. Registro de Decisões
 
@@ -390,3 +423,5 @@ Os menus ficam **fora** da ficção (2D sobre a tela), com o mesmo visual dos mo
 - **2026-11-17 — Fala da criatura mais curta, "colisão" e rótulo MUTE:** a fala do primeiro encontro termina em "Não... De novo não." (o pedido de "repita... sinal... perdendo" saiu) e a interferência suja a voz sem engolir o final. Na fala do primeiro golpe, "não foi parede" virou "não foi colisão", usando o termo que o jogo já mostra (custo "COLISÃO"). A etiqueta "SILENCIAR ALARME" ficava ilegível do assento: o knob agora tem o rótulo "MUTE" no padrão da placa, e os rótulos dos knobs sem função (PULSE, CAMERA, L/R VT) foram apagados. Motivo: pedido do usuário.
 - **2026-11-18 — O₂ mantido em 240 após a faixa de 28–32 passos:** 7 partidas com a faixa: 4 vitórias e 3 derrotas por O₂ (57%, dentro do alvo de 40–60%). As derrotas não vieram mais do tamanho do mapa: o jogador terminou a 24–61 passos da saída (rota errada) e usou 26–29 sonares, contra 12–18 nas vitórias. A proposta de reduzir o O₂ para 220 (§4.6.1, R5) foi descartada por ora, porque empurraria a taxa para baixo do alvo. Reavaliar com partidas de outro jogador.
 - **2026-11-18 — Pendências fechadas para a entrega dos documentos:** como só o que está no GDD poderá ser implementado depois, cada pendência ganhou um destino. **Roadmap pós-entrega (§9):** Modo Roguelike (com a "Cápsula Onze"), progressão meta, powerups (§4.7) e modos de dificuldade (novo: perfis em `Resource` e, no difícil, criatura que não mergulha no ponto vazio). **Variações de inimigo** (antes "fora do MVP") foram removidas. **Removidos:** build web (a entrega é desktop), botão "repetir última transmissão" e uso dos 3 knobs livres (agora decorativos, sem rótulo). **Descartado:** escalada de tensão ao longo da partida. Marcações "a validar"/"a detalhar" já resolvidas foram atualizadas. Motivo: decisão do usuário antes da entrega.
+- **2026-12-01 — Modos de dificuldade implementados (§4.8):** "Novo jogo" abre a escolha entre Fácil, Normal e Difícil, salva entre sessões. Em vez dos dois perfis previstos no roadmap (fácil/difícil), são **três**: o balanceamento atual, já validado na telemetria (57% de vitória), virou o **Normal** e continua sendo o padrão, e os outros dois ficam em volta dele. O Difícil traz a regra prevista (a criatura não mergulha no ponto de sonar vazio). A telemetria passa a gravar a dificuldade de cada partida. Motivo: pedido do usuário para o beta fechado com os alunos (02/12), antes de fechar o jogo para o build.
+- **2026-12-01 — Calibragem dos modos por simulação:** o bot de `tools/sim_balance.gd`, calibrado contra a telemetria real do Normal, mostrou que o primeiro rascunho deixava o Fácil sem tensão de O₂ (sobravam ~140 nas vitórias) e o Difícil só ~10 pontos abaixo do Normal. Ajustes: Fácil O₂ 280 → 250 (sobra ~115, mesma taxa de vitória); Difícil O₂ 220 → 210, sonar 4 → 5 e calma 10 → 8 (bot médio de 58% para 48%). Normal não mudou. Ver §4.8.

@@ -27,7 +27,8 @@ Não existe movimento livre nem strafe: a cápsula anda só na direção em que 
 ## Modos de gameplay
 
 - **Modo Campanha (implementado):** um labirinto procedural por partida, do ponto A ao ponto B, com percurso de tamanho controlado (28–32 passos). Cada nova tentativa gera um labirinto novo.
-- **Roadmap pós-entrega:** Modo Roguelike (mapas em sequência; cada nova tentativa vira a "Cápsula Onze", "Doze"...), powerups e modos de dificuldade.
+- **Dificuldade:** Fácil, Normal e Difícil, escolhida no "Novo jogo". No Difícil, a criatura não desiste depois de investigar um pulso vazio.
+- **Roadmap pós-entrega:** Modo Roguelike (mapas em sequência; cada nova tentativa vira a "Cápsula Onze", "Doze"...) e powerups.
 
 ## Diferenciais de venda
 

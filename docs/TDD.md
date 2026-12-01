@@ -162,7 +162,7 @@ Notas técnicas:
 
 ## 6. Sistema de Sonar
 
-Implementado na `Capsule` (não há `SonarSystem` separado): `request_sonar_ping` → para cada uma das 4 direções, percorre a grade a partir da célula atual até a primeira célula não andável (pode estar fora dos limites) → `EventBus.sonar_pinged(origin, hits)`. O `GameState` cobra `OXYGEN_COST_SONAR` (4). O `Enemy` passa a caçar `origin`. O mapa (`navigation_map.gd`) revela os `hits` e anima o pulso, e o `Enemy` emite `enemy_detected` se estiver no trajeto (§9). Sem limite de usos nem cooldown.
+Implementado na `Capsule` (não há `SonarSystem` separado): `request_sonar_ping` → para cada uma das 4 direções, percorre a grade a partir da célula atual até a primeira célula não andável (pode estar fora dos limites) → `EventBus.sonar_pinged(origin, hits)`. O `GameState` cobra `sonar_cost` (do perfil de dificuldade, §7.6; 4 no Normal). O `Enemy` passa a caçar `origin`. O mapa (`navigation_map.gd`) revela os `hits` e anima o pulso, e o `Enemy` emite `enemy_detected` se estiver no trajeto (§9). Sem limite de usos nem cooldown.
 
 ## 7. Sistema de Oxigênio
 
@@ -170,14 +170,14 @@ Implementado no autoload **`GameState`** (`scripts/autoload/game_state.gd`), que
 
 ### 7.1 Valores
 
-| Constante | Valor |
+| Constante / variável | Valor |
 |---|---|
-| `MAX_OXYGEN` | 240 (era 200 até 2026-11-16) |
+| `max_oxygen` | do perfil de dificuldade (§7.6): 250 / **240** / 210. Era a constante `MAX_OXYGEN` (200 até 2026-11-16, 240 depois) |
 | `OXYGEN_COST_MOVE` | 1 por Frente/Ré bem-sucedido |
 | `OXYGEN_COST_ROTATE` | 1 por giro |
-| `OXYGEN_COST_SONAR` | 4 por pulso |
+| `sonar_cost` | do perfil: 3 / **4** / 5 por pulso (era a constante `OXYGEN_COST_SONAR`) |
 | `OXYGEN_COST_COLLISION` | 8 por Frente/Ré contra parede |
- Oxigênio é `float` (permite drenos fracionários futuros, ex.: por tempo) e é exibido arredondado para cima. Valores são constantes no script por enquanto; se o balanceamento exigir iteração frequente, migrar para um Resource de configuração.
+ Oxigênio é `float` (permite drenos fracionários futuros, ex.: por tempo) e é exibido arredondado para cima. Os valores que variam por dificuldade vêm de um `DifficultyProfile` (§7.6); o resto segue como constante no script.
 
 ### 7.2 Estados da partida (State Pattern via enum)
 
@@ -196,7 +196,7 @@ WON/LOST ──request_restart──────▶ PLAYING (recarrega a cena)
 - **Emite:** `oxygen_changed(current, maximum)` e `hull_changed(current, maximum)` a cada alteração, `capsule_attacked(hull_left)` / `capsule_caught(cell)` após um golpe, e `game_over(won)` ao encerrar.
 - **Prioridade da saída:** a `Capsule` emite `capsule_reached_exit` **antes** de `capsule_moved` no passo que entra na saída. Assim o `GameState` já está em `WON` quando o custo do passo chega, e chegar à saída com o último ponto de oxigênio conta como vitória.
 - **Reinício:** `request_restart` → `_start_run()` (zera estado, oxigênio e casco, emite `oxygen_changed` e `hull_changed`) + `get_tree().reload_current_scene()`. Os nós da cena antiga são liberados e suas conexões com o `EventBus` são desfeitas automaticamente pelo Godot.
-- O `GameState` não conhece Capsule, UI nem labirinto. As UIs podem **ler** `GameState.oxygen`/`MAX_OXYGEN` para inicializar (o primeiro `oxygen_changed` pode ocorrer antes de a UI existir), mas nunca escrevem nele.
+- O `GameState` não conhece Capsule, UI nem labirinto. As UIs podem **ler** `GameState.oxygen`/`max_oxygen` para inicializar (o primeiro `oxygen_changed` pode ocorrer antes de a UI existir), mas nunca escrevem nele.
 
 ### 7.4 UI de estado
 
@@ -208,10 +208,19 @@ WON/LOST ──request_restart──────▶ PLAYING (recarrega a cena)
 - **`GameState`** não troca mais de cena: zera o estado em `session_ended` (com a tela já preta). Não zera no pedido, para que a `RunTelemetry` ainda leia O₂/casco ao registrar um abandono (ela escuta os `request_*`).
 - **`session_ended`** também faz o `AudioManager` parar todos os seus players de jogo (sirene e bipe ficariam tocando, porque o `AlarmSystem` some sem emitir `alarm_stopped`), zerar a tensão, desmutar o bus `Alarm` e restaurar a cama de ambiente.
 - **Pausa** (`PauseMenu`, `scenes/ui/pause_menu.tscn`, último filho de `UI`, `PROCESS_MODE_ALWAYS`): ação de input `pause` (Esc) em `_unhandled_input` → `get_tree().paused = true`, cursor visível, `game_paused(true)`. O `AudioManager` roda sempre, então ele mesmo congela os efeitos (`stream_paused`) e mantém o ambiente. `RadioSystem` (voz e estática) pausa com a árvore. Os timers de jogo (`RadioSystem`, `GameOverScreen` e o chamado distante do `AudioManager`) usam `create_timer(t, false)`, que não corre durante a pausa. Ao continuar, recaptura o mouse se a partida segue. O `Player` não trata mais `ui_cancel`. O `NoteViewer` consome o Esc antes (`_input`).
-- **`Settings`** (autoload): `master/voice/effects/ambience_volume` (0..1), `mouse_sensitivity` (multiplicador), `subtitles`, `fullscreen`, em `user://settings.cfg` (`ConfigFile`). `set_value(key, value)` salva e emite `settings_changed`. Quem aplica: `AudioManager` (único que mexe no `AudioServer`: Master, Radio, SFX+Alarm+Distant, Ambience; no Ambience o volume é `volume do jogador + _duck_db`, o abafamento durante as falas, que antes escrevia direto no volume do bus), `Player._sensitivity()`, `RadioSubtitles` (`visible`) e o próprio `Settings` (modo da janela).
+- **`Settings`** (autoload): `master/voice/effects/ambience_volume` (0..1), `mouse_sensitivity` (multiplicador), `subtitles`, `fullscreen`, `difficulty` (índice do perfil, §7.6), em `user://settings.cfg` (`ConfigFile`). `set_value(key, value)` salva e emite `settings_changed`. Quem aplica: `AudioManager` (único que mexe no `AudioServer`: Master, Radio, SFX+Alarm+Distant, Ambience; no Ambience o volume é `volume do jogador + _duck_db`, o abafamento durante as falas, que antes escrevia direto no volume do bus), `Player._sensitivity()`, `RadioSubtitles` (`visible`) e o próprio `Settings` (modo da janela).
 - **UI:** `OptionsPanel` e `InfoPanel` (`class_name`, montados em código, tema `menu_theme.tres`) são reutilizados pelo menu principal e pela pausa. `MainMenu` desenha o fundo de sonar em `_draw()` do nó `Backdrop`.
 - **Sinais novos:** `request_new_game`, `request_main_menu`, `request_quit`, `game_paused(paused)`, `session_ended`, `settings_changed`.
 - As teclas `PanelButton3D` se desabilitam ao receber `game_over`.
+
+### 7.6 Dificuldade (`DifficultyProfile`, 2026-12-01)
+
+- **`DifficultyProfile`** (`scripts/systems/difficulty_profile.gd`, `Resource`, `class_name`): `display_name`, `id` (`facil`/`normal`/`dificil`, gravado na telemetria), `description`, `max_oxygen`, `sonar_cost`, `exit_path_range`, `calm_turns`, `attack_chance`, `charge_radius`, `dive_on_empty_pulse`. Perfis em `resources/difficulty/{easy,normal,hard}.tres`, editáveis no Inspector; valores no GDD §4.8. `PATHS` define a ordem no menu e `get_profile(index)` carrega um (com `load`, não `preload`, para não criar referência cíclica com a própria classe).
+- **Escolha:** `MainMenu` → "Novo jogo" abre o `DifficultyPanel` (`scripts/ui/difficulty_panel.gd`, montado em código, herda o tema do menu, botões iguais, sem pré-seleção) → `Settings.set_value("difficulty", i)` → `request_new_game`. "Tentar novamente" e "Reiniciar partida" mantêm a escolha.
+- **Injeção:** o `GameState` carrega o perfil em `_start_run()` (no `_ready` e em cada `session_ended`, com a tela já preta e antes da cena nova entrar) e o expõe em `GameState.profile`, aplicando `max_oxygen` e `sonar_cost`. Na cena nova, o `LevelSetup` lê `profile.exit_path_range` (a antiga `@export exit_path_range` saiu) e o `Enemy` copia `calm_turns`, `attack_chance`, `charge_radius` (limitado a `SONAR_DETECT_RADIUS`) e `dive_on_empty_pulse` no `_ready`. A dificuldade não muda no meio da partida.
+- **Regra do Difícil:** em `HUNTING`, ao chegar à origem do pulso sem sentir a cápsula, `_dive_on_empty_pulse == false` faz a criatura voltar a `WANDERING` naquela área em vez de entrar em `DIVING`.
+- **Simulador de balanceamento** (`tools/sim_balance.gd`, `SceneTree` headless): instancia o `Enemy` real e usa o `GameState` real; a cápsula é emulada emitindo `capsule_rotated/moved/collided/reached_exit` e `sonar_pinged` na mesma ordem da `Capsule`. O bot sabe onde fica a saída (como no mapa), planeja com Dijkstra tratando casas desconhecidas como livres (com peso), usa o sonar quando o próximo passo é desconhecido e respeita o alarme (≤ 4 passos) com certa chance. Três perfis de bot; argumentos `campo=valor` sobrescrevem o perfil de dificuldade só em memória. Não grava telemetria nem `settings.cfg`. Resultados no GDD §4.8.
+- Resolve o risco "constantes no código" (TDD v1.0 §10.3) para os parâmetros de balanceamento mais mexidos.
 
 ## 8. Labirinto (MazeGrid)
 
@@ -233,7 +242,7 @@ Dividido em **dados** (`MazeGrid`) e **representação** (`MazeBuilder`), seguin
 - Formato textual escolhido por ser legível e editável direto no Inspector/`.tres`, e fácil de gerar por código no pós-MVP (o gerador procedural só precisa produzir as strings).
 - MVP: `resources/maze_configs/campaign_01.tres` — 15 × 15, `S` em `(1, 13)`, `E` em `(13, 1)`, menor caminho de 88 passos, todas as 97 células livres alcançáveis (validado por BFS). Balanceamento de tamanho/caminho fica para quando o oxigênio existir.
 
-- **Gerador procedural** (`scripts/systems/maze_generator.gd`, `MazeGenerator.generate(size, seed, loop_chance, path_range)`): recursive backtracker + laços. O início é sorteado entre as células livres; a saída, entre as células cujo menor caminho (BFS) até o início fica em `path_range` (mín., máx.). Sem nenhuma na faixa, gera outra tentativa (`MAX_ATTEMPTS` = 32). `path_range = (0, 0)` mantém o critério antigo (≥ `MIN_PATH_RATIO` = 1/4 das células livres, sem teto). Chamado pelo `LevelSetup` com `exit_path_range = (28, 32)` (`@export`).
+- **Gerador procedural** (`scripts/systems/maze_generator.gd`, `MazeGenerator.generate(size, seed, loop_chance, path_range)`): recursive backtracker + laços. O início é sorteado entre as células livres; a saída, entre as células cujo menor caminho (BFS) até o início fica em `path_range` (mín., máx.). Sem nenhuma na faixa, gera outra tentativa (`MAX_ATTEMPTS` = 32). `path_range = (0, 0)` mantém o critério antigo (≥ `MIN_PATH_RATIO` = 1/4 das células livres, sem teto). Chamado pelo `LevelSetup` com o `exit_path_range` do perfil de dificuldade (§7.6): 26–30 / **28–32** / 30–34.
   - Medição (3.000 sementes, 15 × 15, laços 0,08): sem faixa, mín. 25 / mediana 30 / média 32,6 / p90 44 / máx. 74. Com 28–32: 93,5% dos labirintos têm uma casa na faixa na 1ª tentativa; nenhuma falha; média 29,7.
   - Efeito colateral: sementes registradas antes de 2026-11-17 geram o mesmo labirinto, mas a saída pode cair em outra casa (o sorteio da saída mudou).
 
@@ -253,16 +262,17 @@ Dividido em **dados** (`MazeGrid`) e **representação** (`MazeBuilder`), seguin
 Implementado em `scripts/entities/enemy.gd` + `scenes/entities/enemy.tscn` (fica em `MazeDebug`; a esfera vermelha só aparece na câmera de debug, F3).
 
 - **Turnos:** age uma vez após cada ação da cápsula que a desloca ou faz barulho (`capsule_moved`, `capsule_collided`, `sonar_pinged`). `capsule_rotated` **não** dá turno (R2, 2026-11-16). Não age fora de `GameState.State.PLAYING`.
-- **Período de calma (R1):** `is_calm()` = `_turn <= CALM_TURNS` (15). Em `_take_turn` ela só emite a proximidade e retorna. Em `_on_sonar_pinged` emite `enemy_detected` se for o caso, mas não muda de estado nem emite `enemy_heard_sonar`. A trombada continua valendo (`_on_capsule_moved` não checa a calma).
+- **Parâmetros por dificuldade (§7.6):** `_calm_turns`, `_attack_chance`, `_charge_radius` e `_dive_on_empty_pulse` vêm do perfil no `_ready` (antes, as constantes `CALM_TURNS`, `ATTACK_CHANCE` e `CHARGE_RADIUS`). Os números abaixo são os do Normal.
+- **Período de calma (R1):** `is_calm()` = `_turn <= _calm_turns` (15). Em `_take_turn` ela só emite a proximidade e retorna. Em `_on_sonar_pinged` emite `enemy_detected` se for o caso, mas não muda de estado nem emite `enemy_heard_sonar`. A trombada continua valendo (`_on_capsule_moved` não checa a calma).
 - **Nascimento:** `_pick_far_cell(from, min_distance)` — célula livre aleatória a ≥ `min_distance` passos de `from` (nunca na saída); sem candidata, a célula mais distante. No início usa `INITIAL_SPAWN_DISTANCE` (14) a partir da célula inicial; ao reaparecer depois do mergulho, `MIN_SPAWN_DISTANCE` (10) a partir da cápsula.
 - **Estados (rebalanceamento de 2026-11-12, GDD §4.6):**
 
 | Estado | Comportamento | Sai para |
 |---|---|---|
 | `WANDERING` | 1 passo aleatório a cada `WANDER_INTERVAL` (2) turnos, evitando voltar | `HUNTING` (pulso fora do raio), `CHARGING` (pulso no raio), `STALKING` (≤ `SENSE_RANGE` = 2 passos) |
-| `HUNTING` | 1 passo/turno até a origem do pulso | `STALKING` (sentiu a cápsula), `DIVING` (chegou e não achou nada) |
-| `STALKING` | 1 passo a cada `STALK_INTERVAL` (2) turnos rumo à cápsula. A 1 passo, joga o dado a cada turno: `ATTACK_CHANCE` (0,3) → ataque; senão hesita parada. A primeira encostada da partida sempre hesita (`_has_hesitated`, R4) | `WANDERING` (cápsula a > `STALK_LOSE_RANGE` = 4), `DIVING` (após atacar) |
-| `CHARGING` | Pulso de sonar com ela a ≤ `CHARGE_RADIUS` (3,0, euclidiana) da origem (R3; entre 3 e `SONAR_DETECT_RADIUS` ela é revelada mas só caça o ponto): 1 passo/turno rumo à cápsula; ao ficar a 1 passo, ataca **sem dado** no mesmo turno | `DIVING` (após atacar) |
+| `HUNTING` | 1 passo/turno até a origem do pulso | `STALKING` (sentiu a cápsula), `DIVING` (chegou e não achou nada; no Difícil, `WANDERING`) |
+| `STALKING` | 1 passo a cada `STALK_INTERVAL` (2) turnos rumo à cápsula. A 1 passo, joga o dado a cada turno: `_attack_chance` (0,3) → ataque; senão hesita parada. A primeira encostada da partida sempre hesita (`_has_hesitated`, R4) | `WANDERING` (cápsula a > `STALK_LOSE_RANGE` = 4), `DIVING` (após atacar) |
+| `CHARGING` | Pulso de sonar com ela a ≤ `_charge_radius` (3,0, euclidiana) da origem (R3; entre 3 e `SONAR_DETECT_RADIUS` ela é revelada mas só caça o ponto): 1 passo/turno rumo à cápsula; ao ficar a 1 passo, ataca **sem dado** no mesmo turno | `DIVING` (após atacar) |
 | `DIVING` | Fora do labirinto por `DIVE_TURNS` (4) turnos; ignora o sonar; proximidade = −1. Depois reaparece via `_pick_far_cell(cápsula)` em `WANDERING` | `WANDERING` |
 
 - **Ataque:** `_attack()` emite `enemy_attacked(cell)`; se a partida continuar (golpe não letal), entra em `DIVING`. A cápsula entrar na célula da criatura também é ataque (sem dado, no lugar do turno dela). `_step_towards`/`_wander` nunca entram na célula da cápsula: contato só existe via `_attack()`.
@@ -358,11 +368,11 @@ Implementado. Ver GDD §6 e `docs/roteiro-radio.md`.
 
 - `scripts/systems/run_telemetry.gd`, nó `RunTelemetry` na `Main` (consumidor do `LevelSetup`, `enemy` → `MazeDebug/Enemy`). Só **observa**: escuta o `EventBus` e lê `enemy.state`/`is_calm()` para registrar.
 - **Saída:** pelo editor, em `res://telemetry/` (com `.gdignore` criado automaticamente, para o Godot não importar os CSVs como traduções; pasta no `.gitignore`); num build exportado, em `user://telemetry/`. Desligada em `--headless` e em scripts `--script`, para os testes automáticos não sujarem a estatística nem tocarem nos CSVs do playtest. O tempo registrado é tempo de jogo (`_process`, não conta a pausa). O abandono pelo menu de pausa é registrado no `request_*`, antes de o `GameState` zerar. O caminho sai no console: `[Telemetria] gravando em ...`.
-- `runs.csv`: uma linha por partida (data, seed, resultado `VITORIA`/`CRIATURA`/`OXIGENIO`/`ABANDONO`, duração, contagem de ações por tipo, O₂ e casco finais, golpes, detecções, cargas, hesitações, menor distância da criatura, ações com ela a ≤ 4, caminho ótimo, distância da saída no fim, casas visitadas, ação em que a calma acabou, falas do rádio tocadas). Fechar no meio vira `ABANDONO` (`_exit_tree`).
+- `runs.csv`: uma linha por partida (data, seed, resultado `VITORIA`/`CRIATURA`/`OXIGENIO`/`ABANDONO`, duração, contagem de ações por tipo, O₂ e casco finais, golpes, detecções, cargas, hesitações, menor distância da criatura, ações com ela a ≤ 4, caminho ótimo, distância da saída no fim, casas visitadas, ação em que a calma acabou, falas do rádio tocadas, `dificuldade` desde 2026-12-01). A coluna nova vai no fim: um `runs.csv` antigo não é reescrito, e o relatório lê o valor como campo extra (partidas sem ela contam como `normal`). Fechar no meio vira `ABANDONO` (`_exit_tree`).
 - `run_<data>_<hora>.csv`: uma linha por evento (ação, eco, carga, hesitação, golpe, mudança de estado da criatura, alarme, rádio, fim), com posição, distância da saída, O₂, casco, distância e estado da criatura. Como a criatura se conecta antes no `EventBus`, a linha de uma ação já mostra o estado **depois** do turno dela.
 - Formato: separador `;` e vírgula decimal (abre direto em planilha pt-BR).
 - `LevelSetup.seed_used` guarda a semente gerada; com ela em `fixed_seed`, dá para repetir o labirinto de uma partida problemática.
-- `tools/telemetry_report.py [arquivo] [--ultimas N]`: agrega o `runs.csv` (taxa de vitória, causas, médias de vitória x derrota) e sugere alavancas pelas faixas da §4.6.1 do GDD.
+- `tools/telemetry_report.py [arquivo] [--ultimas N] [--dificuldade facil|normal|dificil]`: agrega o `runs.csv` (taxa de vitória, causas, médias de vitória x derrota) e sugere alavancas pelas faixas da §4.6.1 do GDD.
 - Sinais novos usados por ela e pelo rádio: `enemy_charging(cell)` (o sonar a colocou em `CHARGING`) e `enemy_hesitated(cell)` (o dado mandou hesitar), ambos emitidos pelo `Enemy`.
 
 ## 13. Registro de Implementações
@@ -408,3 +418,6 @@ Implementado. Ver GDD §6 e `docs/roteiro-radio.md`.
 - **2026-11-18 — Versão de entrega do TDD em PDF:** `docs/entrega/TDD_Profundidade_Zero_v1.0.pdf`, montado a partir de `docs/entrega/tdd/tdd.src.html` (mesma identidade visual do GDD, CSS em `base.css`). Números do projeto, catálogo de sinais (Apêndice A, de `event_bus.gd`) e histórico de implementação (Apêndice B, do `git log`) vêm do próprio repositório; o labirinto da capa e da Figura 3 vem de `maze_rows.txt` (semente 2884616558). Riscos registrados: dependência do FBX2glTF, tamanho do histórico do Git e build ainda não exportado.
 - **2026-11-18 — Limpeza de arquivos sem uso:** removidos `assets/imports/deepwater_station/` (1,1 GB), `assets/imports/capsula_completa/` (malha mesclada antiga, 176 MB), os props glTF `keyboard/`, `monocomputer/`, `plugcable/`, `tvminivhs/` e `tvminivhs_closed/` com os `.bin` soltos `Overview.bin` e `SM_Retro_Tech_Set_NN_01e.bin` (~35 MB), os protótipos `scenes/main/capsule_manager.gd` e `scripts/systems/capsule_mover.gd` (substituídos por `Capsule`) e pastas vazias com `.gitkeep` (`audio/music`, `fonts`, `sprites`, `resources/enemy_configs`, `scenes/levels`). `assets/` caiu de 1,8 GB para ~0,5 GB. Mantidos de propósito, apesar de sem referência direta: áudios do rádio (achados por convenção `radio_<id>.wav`), FBX e texturas-fonte da cabine (entrada do `build_capsule_scene.gd`), materiais 1001/1003/1006 do painel (criados por nome na pós-importação), `T_Devices01_BC_1004.png` (fonte do `relabel_panel.py`) e `campaign_01.tres` (labirinto de teste). Verificado com reimportação, carga da `Main` e teste do fluxo de menus.
 - **2026-11-18 — Revisão dos PDFs de entrega:** TDD datado de 18/11/2026 (data da entrega); removida a seção 9.4 (Documentação); risco "Tamanho do repositório" (§10.3) atualizado após a limpeza (`assets/` de 1,8 GB para 0,5 GB, `.git` ainda com 1,7 GB); Apêndice B (histórico de implementação) em ordem cronológica, da mais antiga para a mais recente. GDD: rótulo "resultado só no fim da manobra" da Figura 2 (core loop) saía cortado; a área do desenho foi ampliada. Em `docs/entrega/` o repositório guarda só os dois PDFs; fontes HTML/CSS e imagens ficam locais, fora do controle de versão.
+- **2026-12-01 — Modos de dificuldade:** novo `DifficultyProfile` (`Resource`) com 3 perfis em `resources/difficulty/` e `DifficultyPanel` no "Novo jogo". `GameState.MAX_OXYGEN`/`OXYGEN_COST_SONAR` viraram `max_oxygen`/`sonar_cost` (vindos do perfil; `SystemsMonitor` e `GaugeNeedle` atualizados), `LevelSetup.exit_path_range` saiu (vem do perfil) e as constantes `CALM_TURNS`, `ATTACK_CHANCE` e `CHARGE_RADIUS` do `Enemy` viraram variáveis lidas do perfil, mais a flag `dive_on_empty_pulse` (regra do Difícil). `Settings.difficulty` salva a escolha. Telemetria grava a coluna `dificuldade` e o relatório filtra por ela. Teste headless (`test_difficulty.gd`): os 3 perfis carregam, a faixa do percurso é respeitada em 50 mapas cada e, no pulso vazio, Fácil/Normal mergulham e o Difícil volta a vagar (16 de 20; nos outros 4 ela sentiu a cápsula no caminho). Ver §7.6 e GDD §4.8.
+- **2026-12-01 — Simulador de balanceamento e ajuste dos perfis:** `tools/sim_balance.gd` (bot que joga a lógica real, ver §7.6), calibrado contra a telemetria do Normal. Com ele, `easy.tres` O₂ 280 → 250 e `hard.tres` O₂ 220 → 210, `sonar_cost` 4 → 5, `calm_turns` 10 → 8. 300 partidas por modo e perfil de bot: médio 84% / 71% / 48%.
+- **2026-12-01 — Painel de dificuldade sem pré-seleção:** os botões deixaram de ser `toggle_mode` e o "Normal" não vem mais destacado; os três aparecem iguais. A escolha continua salva em `Settings.difficulty` (vale para "Tentar novamente"). Motivo: pedido do usuário.
